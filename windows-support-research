@@ -1,0 +1,275 @@
+Windows Support — Research Implementation Note
+Project: rencfs (`radumarias/rencfs`, v0.13.78)
+Purpose: Research and implementation plan for native Windows support (mounting an encrypted rencfs filesystem on Windows).
+Status: Research only. This document does not claim that rencfs mounts on Windows today. No Windows runtime validation was performed while writing this note.
+Date: 2026-11-28
+Sources: All claims about the codebase below were verified against the `radumarias/rencfs` `main` branch source (cloned 2026-11-28). External facts carry their source and retrieval date.
+---
+1. Executive summary
+rencfs is an encrypted file system written in Rust, mounted with FUSE on Linux
+(`Cargo.toml` description, verified 2026-11-28). The core filesystem logic lives
+in the platform-agnostic `EncryptedFs` layer (`src/encryptedfs.rs`); the mount
+layer is platform-specific and currently exists only for Linux
+(`src/mount/linux.rs`, using the `fuse3` crate). On every non-Linux target the
+mount module falls back to a `dummy` implementation
+(`#[cfg(not(target_os = "linux"))] mod dummy;` in `src/mount.rs`), and the CLI
+already contains a placeholder branch for Windows
+(`src/main.rs`: `"he he, not yet ready for this platform, but soon my friend, soon :)"`).
+The recommended path to native Windows support is to implement the existing
+`MountPoint` abstraction against WinFsp (the de-facto FUSE-equivalent
+filesystem framework on Windows), adding a new `src/mount/windows.rs` that
+bridges WinFsp callbacks to the existing `EncryptedFs` methods. Because
+`EncryptedFs` is platform-agnostic, no changes to the crypto, storage, or
+filesystem-logic layers are required — the work is a new backend, not a
+rewrite.
+2. Current codebase analysis (verified from source)
+Component	Location	Platform	Notes
+Core filesystem (`EncryptedFs`)	`src/encryptedfs.rs`	platform-agnostic	All encrypted-store operations: `new`, `create`, `read`, `write`, `open`, `release`, `flush`, `set_len`, `rename`, `remove_file`, `remove_dir`, `get_attr`, `set_attr`, `read_dir`, `read_dir_plus`, `copy_file_range`, `passwd`. No Unix-specific dependencies in this layer.
+Crypto layer	`src/crypto.rs`	platform-agnostic	`Cipher` (ChaCha20Poly1305 etc.), encrypted reader/writer implementing `std::io::{Read, Write, Seek}`.
+Mount abstraction	`src/mount.rs`	platform-agnostic	`MountPoint` trait + `create_mount_point(...)`; dispatches to `linux` or `dummy` via `cfg`.
+Linux backend	`src/mount/linux.rs`	Linux only	`EncryptedFsFuse3` implements `fuse3::raw::Filesystem`; maps FUSE callbacks to `EncryptedFs`; mounts with `Session::mount_with_unprivileged`.
+Non-Linux backend	`src/mount/dummy.rs`	non-Linux	Inert fallback.
+CLI	`src/main.rs`, `src/run.rs`	Linux only	Windows branch exists but is a stub message.
+Keyring	`src/keyring.rs`	needs review	Uses the `keyring` crate (2.3.2); on Windows this maps to the Windows Credential Manager — relevant for password storage.
+Key observations for the Windows port:
+Everything below the mount layer is portable. `EncryptedFs` is built on
+`tokio`, `bytes`, `futures-util` and its own storage format
+(`data_dir` with an encrypted key file under a `security` subdirectory,
+per `EncryptedFs::new`). It compiles on Windows without modification.
+POSIX metadata is stored inside the encrypted store, not read from the
+host filesystem: `FileAttr` carries `uid`, `gid`, `perm`, `ino`, sizes and
+timestamps, and directory entries are encrypted blobs on disk. This means
+rencfs does not depend on NTFS attributes for its own consistency —
+which simplifies the Windows port, but also means POSIX ownership/permission
+semantics must be consciously re-mapped or constrained for Windows users.
+Only regular files and directories exist in the store
+(`FileType` = `RegularFile | Directory`; symlinks are commented out in
+`src/mount/linux.rs::as_file_kind`). Windows-specific concepts (symlinks,
+hardlinks, junctions, ACLs, alternate data streams) are outside the
+current data model and must be explicitly rejected or mapped in milestone 1.
+`umount` is Linux-specific (`src/mount.rs::umount` shells out to
+`umount`). The Windows backend needs its own teardown path (see §7).
+3. Backend selection
+Windows has no kernel FUSE; the equivalent is a user-mode filesystem driver
+framework. Options:
+Candidate	Mechanism	License	Maturity / activity	Verdict
+WinFsp	User-mode driver framework; installer deploys `winfsp.sys` + runtime; provides a C API for filesystem implementations.	WinFsp itself: LGPL-3.0 (winfsp.dev; GitHub `winfsp/winfsp` license file is custom, API returned `NOASSERTION`, so the LICENSE file must be checked manually — retrieved 2026-11-28). Commercial licensing available from the author.	De-facto standard; `winfsp/winfsp` actively maintained (last push 2026-11-15, ~9.1k stars, retrieved 2026-11-28).	Recommended.
+Dokany2	User-mode driver (`dokan2.sys`) + C API.	LGPL-2.1 (dokany2 repository).	Older, smaller community; less active than WinFsp.	Backup option.
+Dokan (dokan-library)	Same mechanism, different implementation.	GPL-2.0 with commercial license.	GPL requirement is a hard blocker for an `MIT OR Apache-2.0` project without a commercial license.	Excluded.
+SFS (Sasha's File System)	Minimal user-mode FS framework.	GPL-3.0.	Same licensing blocker; smaller ecosystem.	Excluded.
+WSL2 (`/mnt` interop / DrvFs)	Not a filesystem implementation — a Linux VM.	N/A	Does not provide a native Windows mount of rencfs; adds a VM dependency and changes the security boundary (encryption keys would live in the WSL side).	Rejected: not a native implementation.
+Recommendation: WinFsp. It is the closest functional equivalent of FUSE on
+Windows, it is actively maintained, and its LGPL-3.0 driver can be dynamically
+linked from an `MIT OR Apache-2.0` Rust project (see §4 for the exact licensing
+checkpoint, which must be resolved before implementation starts).
+4. Licensing and attribution checkpoint (must resolve before coding)
+This is the single most important non-technical gate for the first
+implementation PR.
+WinFsp (the driver) is LGPL-3.0. Dynamically linking against
+`winfsp.dll` from an MIT/Apache-2.0 project is permitted, with the LGPL
+relink/replacement rights respected (users must be able to swap the driver).
+The WinFsp installer and runtime are distributed separately from rencfs, so
+no copyleft obligation propagates to rencfs's own code — but:
+Rust bindings differ from the driver. The `winfsp` / `winfsp-sys` crates
+(repo `SnowflakePowered/winfsp-rs`) are GPL-3.0 per the GitHub license
+API (retrieved 2026-11-28); the crates.io metadata carries no license
+field (retrieved 2026-11-28). Depending on GPL-licensed bindings inside an
+`MIT OR Apache-2.0` project is a license conflict that must not be papered
+over. Two clean options:
+Option A (preferred): generate thin FFI bindings directly from the
+official WinFsp C header (`winfsp.h`, shipped with the WinFsp SDK) using
+`bindgen`, keeping the binding layer in-tree (MIT/Apache as part of
+rencfs). Only the LGPL driver is linked at runtime.
+Option B: use `winfsp-rs` after an explicit license clarification from
+its maintainers, documented in the PR (license-review evidence attached).
+Attribution/NOTICE: add a `NOTICE`/`THIRD-PARTY-NOTICES` entry naming
+WinFsp, its version, license (LGPL-3.0), and the relink rights note. State
+in the README that WinFsp must be installed separately.
+Do not claim WinFsp is "MIT" or "safe to vendor". The driver is a
+separately installed component; rencfs should fail with a clear, actionable
+error if the WinFsp runtime is not found.
+5. Proposed architecture
+5.1 Module layout
+```
+src/
+  mount.rs            (existing) — add `#[cfg(target_os = "windows")] mod windows;`
+  mount/
+    windows.rs        (new) — WinFsp backend
+  run.rs              (new windows counterpart; or extend run.rs with cfg)
+```
+`src/mount/windows.rs` implements the existing `MountPoint` trait
+(`mount()` + `MountHandleInner`) exactly as `linux.rs` does, so
+`create_mount_point(...)` — and therefore the library API and CLI flow — stays
+identical across platforms.
+5.2 Data flow
+```
+Windows / WinFsp kernel stack
+   │  NTFS-style requests (I/O manager → winfsp.sys)
+   ▼
+WinFsp FS callbacks (FS_INTERFACE)  ← bridge in src/mount/windows.rs
+   │  translate: file IDs ↔ ino/fh, Windows paths ↔ synthetic names
+   ▼
+EncryptedFs  (src/encryptedfs.rs — unchanged)
+   │  encrypted read/write/metadata on data_dir
+   ▼
+encrypted store on the host disk
+```
+The bridge keeps a mapping from WinFsp file IDs to rencfs `ino` (inode) and
+handles (`fh`), mirroring how `linux.rs` maps FUSE inode numbers to the same
+identifiers. `EncryptedFs`'s internal handle registry (`read_handles`,
+`write_handles`, `current_handle`) can be reused as-is.
+5.3 Operation mapping (WinFsp callback → rencfs method)
+WinFsp FS callback	rencfs operation	Notes
+`GetVolumeInfo`	`statfs` equivalent	Report synthetic capacity/free values; rencfs's Linux `statfs` is already a stub — define honest values (encrypted-store size heuristics) or report fixed constants.
+`GetVolumeLabel` / `GetVolumeSerial`	static values from `EncryptedFs::new` context	Configurable via CLI if desired.
+`Resolve`	path resolution	Walk the tree via `get_attr` / `find_by_name`; map `\` separators; enforce case sensitivity decision (§6.2).
+`GetSymbolicLinkProperties`	n/a in milestone 1	rencfs has no symlinks; return `STATUS_NOT_SUPPORTED`.
+`GetFileData`	`EncryptedFs::read(ino, offset, buf, fh)`	Streaming reads; use the same `fh` semantics as Linux.
+`SetFileData`	`EncryptedFs::write(ino, offset, data, fh)`	Enforce `read_only` flag; map `MaxFilesizeExceeded` to a Windows status (`STATUS_DISK_FULL`-style).
+`Open`	`EncryptedFs::open(ino, read, write)` + `create` on `O_CREAT`	Translate Windows share/access masks (`FILE_READ_DATA` etc.) to rencfs read/write booleans, mirroring the Linux `open`/`create` access-mask logic.
+`Close`	`EncryptedFs::release(fh)` (+ `flush` if needed)	Same semantics as `release`/`flush` on Linux.
+`GetFileInformationByHandle`	`EncryptedFs::get_attr(ino)`	Map `FileAttr` (size, timestamps, attributes) into the `WIN32_FILE_ATTRIBUTE_DATA`/`WIN32_STREAM_INFO` shape.
+`SetBasicInformation`	`EncryptedFs::set_attr(ino, SetFileAttr)`	Map times, size (truncate via `set_len`), and attribute bits. Decide the POSIX-perm policy first (§6.1).
+`SetDispositionInformation`	`EncryptedFs::set_len(ino, size)`	Truncate.
+`GetFileSystemFullPath`	synthetic path	Accept the configured mountpoint prefix; validate it belongs to the mount.
+`GetAlternateStreamName`	n/a milestone 1	rencfs has no ADS concept; return not-supported.
+`CreateDirectory`	`EncryptedFs::create(parent, name, dir_attr, …)`	`W` access check first (mirrors Linux `mkdir`).
+`CreateFile` (CREATE_NEW / OPEN_ALWAYS / OPEN_EXISTING)	`EncryptedFs::create(...)` + `open`	Map dispositions to `FsError::AlreadyExists` → `STATUS_OBJECT_NAME_COLLISION`.
+`Delete`	`EncryptedFs::remove_file` / `remove_dir`	Map `NotEmpty` → `STATUS_DIRECTORY_NOT_EMPTY`.
+`Rename` / `RenameByHandle`	`EncryptedFs::rename(parent, name, new_parent, new_name)`	Keep the same `.`/`..`-independent semantics; map `NotEmpty` → `STATUS_DIRECTORY_NOT_EMPTY`.
+`GetDirectoryInformation`	`EncryptedFs::read_dir` / `read_dir_plus`	WinFsp directory enumeration; translate encrypted names to plain names at the boundary (they are decrypted by `read_dir` already).
+`Flush`	`EncryptedFs::flush(fh)`	Same as Linux.
+`Locking` (`LockFile`, deny read/write/delete)	n/a milestone 1	Document: no lock emulation in M1; return success-no-op or `STATUS_NOT_SUPPORTED` depending on desired strictness.
+`NotifyChangeDirectory`	n/a milestone 1	Optional; document as unimplemented.
+5.4 Build shape (Cargo)
+```toml
+[target.'cfg(target_os = "windows")'.dependencies]
+# Option A: thin in-tree bindings (recommended, see §4)
+#   generated from the WinFsp SDK header at build time
+winfsp-sys-build = { path = "src/winfsp_bindings", features = ["delay-load"] }
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+# bindgen against the SDK header, or a vendored hand-checked binding
+```
+Use delay-loading for `winfsp.dll` so the binary starts (and can print
+"please install WinFsp") when the driver is absent — the same UX principle
+as rencfs's `-h` on unsupported platforms.
+Keep `fuse3` strictly under `cfg(target_os = "linux")` as today; add a
+`windows` target block so `cargo check --target x86_64-pc-windows-msvc`
+works without pulling Linux deps.
+Add a `windows` feature or cfg gate for the new `mount::windows` module so
+`cargo check` on macOS/Linux remains unaffected.
+6. Windows metadata and semantics decisions
+6.1 POSIX metadata policy
+`FileAttr` carries `uid`/`gid`/`perm` and the Linux backend enforces them. On
+Windows there is no direct equivalent inside the encrypted store's model.
+Recommended milestone-1 policy (documented, explicit, and easy to revisit):
+Single-user model: all files report the mounting user as owner; permission
+bits are accepted but not enforced (or mapped: read-only flag honored via
+the `read_only` mount option, which already exists in `MountPoint::new`).
+Store the full POSIX `FileAttr` inside the encrypted store as today (it is
+encrypted data — harmless and future-proof), but surface Windows-native
+attributes to the OS: `FILE_ATTRIBUTE_NORMAL`, directory flag, timestamps,
+sizes.
+Document the deviation clearly in the README; do not silently pretend
+POSIX permissions are enforced.
+6.2 Case sensitivity
+Windows paths are case-insensitive by default; rencfs lookups are
+case-sensitive (`find_by_name` exact match). Recommended: case-insensitive
+matching for the Windows backend only (casefold the lookup name, keep the
+stored name for display). This must be a deliberate, documented decision —
+inconsistent case handling is a classic source of mount bugs.
+6.3 Unsupported NTFS features for milestone 1 (explicit rejections)
+Symlinks / junctions / reparse points (rencfs `FileType` has neither).
+Hard links (the store is inode-by-inode; adding links is a data-model change).
+NTFS ACLs / take-ownership / privileged attribute changes.
+Alternate data streams (`:stream`).
+Sparse files, NTFS compression, encryption (BitLocker), disk quotas.
+Long-path edge cases beyond WinFsp's `\\?\` handling — WinFsp supports long
+paths, but the rencfs name-length limits (see `MAX_NAME_LENGTH` handling in
+the Linux backend) must be re-checked against Windows `MAX_PATH` behavior.
+Each must return a defined Windows status (`STATUS_NOT_SUPPORTED`) rather than
+producing undefined behavior.
+7. Mount / unmount lifecycle on Windows
+Mount: implement `MountPoint::mount()` for Windows by registering the FS
+interface with WinFsp for a chosen drive letter, mountpoint path, or
+"virtual drive" (WinFsp's installation model). Reuse `create_mount_point`
+parameters (`mountpoint`, `data_dir`, `password_provider`, `cipher`,
+`allow_root`, `allow_other`, `read_only`) — note that `allow_root` /
+`allow_other` are Linux concepts and must be interpreted (document: ignored
+or mapped to "current user only") on Windows.
+Unmount: no `umount` binary exists on Windows. The backend should
+disconnect from WinFsp on `umount()`/process exit (or via a `rencfs umount`
+subcommand that signals the running mount process). Document the exact
+teardown contract before implementation.
+Password provider: `src/keyring.rs` uses the `keyring` crate — on Windows
+this targets the Windows Credential Manager; verify the UX (and that no
+secrets end up in logs) during the implementation PR.
+8. Build / CI plan
+CI (GitHub Actions): add a `windows-latest` job:
+`cargo check` / `cargo build` for `x86_64-pc-windows-msvc` (and `aarch64`
+if available),
+install WinFsp (installer or zip artifact) as a CI step,
+run `cargo test` for the platform-agnostic `EncryptedFs`/`crypto` suites
+(they must already pass on Windows — this is a milestone-1 acceptance
+criterion),
+do not claim runtime mount success in CI unless a WinFsp-backed smoke
+test is actually executed (see §9).
+Local dev: document the WinFsp SDK setup (installer, SDK path,
+`winfsp.h` location) in a `docs/windows-dev-setup.md` so contributors can
+build the bindings.
+Release packaging: a zip with `rencfs.exe` + a WinFsp installer link in
+the README; no vendoring of `winfsp.sys` without a licensing decision
+(§4).
+9. Manual smoke-test checklist (Windows host with WinFsp installed)
+To be executed by the implementer — these are acceptance steps, not claims:
+`cargo build --release --target x86_64-pc-windows-msvc` succeeds with no warnings.
+`cargo test` (crypto + `EncryptedFs` suites) passes on Windows.
+`rencfs mount <mountpoint> <data_dir>` with a fresh `data_dir` succeeds;
+the mountpoint becomes browsable in Explorer.
+Create/read/modify/delete files and directories round-trip correctly,
+including names with spaces and non-ASCII characters.
+Restart the mount process; the existing encrypted `data_dir` opens with the
+same password (on-disk compatibility check).
+`read_only` mount option: writes fail with a clear error.
+Unmount via the documented teardown path; the mountpoint becomes empty and
+the data is intact.
+With WinFsp not installed, `rencfs mount` fails with an actionable
+"install WinFsp" message (no panic, no crash).
+10. Acceptance criteria for the first implementation PR
+A truthful first PR that closes this research-implementation request must:
+Add `src/mount/windows.rs` implementing the existing `MountPoint` trait
+against WinFsp, with no changes to `EncryptedFs`, `crypto`, or the store
+format.
+Keep the Linux build and tests fully green (`cargo check`/`test` on Linux).
+Pass `cargo check`/`test` on `x86_64-pc-windows-msvc`.
+Document the licensing decision (§4) with evidence, and add the
+`THIRD-PARTY-NOTICES`/attribution entry.
+Document the metadata and case-sensitivity policies (§6).
+Include the smoke-test results from §9 (with logs), explicitly labeling
+anything not validated.
+Update the README with the Windows usage, prerequisites, and supported/
+unsupported feature list (§6.3).
+11. Risks and open questions
+Licensing (§4) is the highest-risk gate; resolve before implementation.
+WinFsp API surface size: the FS interface is large; the callback mapping
+in §5.3 is the working checklist but must be validated against the SDK
+header of the exact WinFsp version targeted.
+Async model: `EncryptedFs` is `tokio`-async; WinFsp callbacks are
+synchronous. The bridge needs a well-defined async-to-sync boundary (e.g.,
+a dedicated runtime thread per mount, or `tokio::runtime::Handle` + channel
+scheduling). This is the main architectural risk and should be prototyped
+first (spike: mount + `getattr` on a static file) before building the full
+callback surface.
+Unverified external facts: WinFsp driver license (LGPL-3.0) and
+`winfsp-rs` repo license (GPL-3.0) were checked via GitHub/crates.io APIs on
+2026-11-28; the WinFsp GitHub repo returns `NOASSERTION` for its license, so
+the actual LICENSE files should be read manually before the PR.
+No Windows runtime was available during the preparation of this note;
+every runtime claim above is a plan, not an observation.
+12. References
+rencfs source (this analysis): `radumarias/rencfs` `main` branch, cloned and read 2026-11-28 — `src/mount.rs`, `src/mount/linux.rs`, `src/encryptedfs.rs`, `src/main.rs`, `Cargo.toml`.
+WinFsp project: https://github.com/winfsp/winfsp (active, last push 2026-11-15; ~9.1k stars; license API `NOASSERTION` — check LICENSE file manually). Retrieved 2026-11-28.
+winfsp-rs bindings: https://github.com/SnowflakePowered/winfsp-rs — Rust bindings to WinFSP; repository license GPL-3.0 (GitHub API, retrieved 2026-11-28); crates `winfsp` 0.13.2 / `winfsp-sys` 0.12.1, no license metadata on crates.io (retrieved 2026-11-28).
+Opire bounty listing: https://app.opire.dev/issues/01J42C08V4J78ZAWH8JH2RQS8G — "research implementation for Windows", $42.00, Rust, status open (retrieved 2026-11-28).
+Related attempts (context, not sources of truth): PR https://github.com/radumarias/rencfs/pull/3 and PR https://github.com/radumarias/rencfs/pull/5 (both framed as research documents, both open as of retrieval).
