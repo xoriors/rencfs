@@ -307,7 +307,7 @@ pub mod log;
 #[cfg(feature = "mount")]
 pub mod mount;
 pub mod stream_util;
-#[cfg(test)]
+#[cfg(all(test, feature = "fs"))]
 pub(crate) mod test_common;
 
 #[allow(unreachable_code)]

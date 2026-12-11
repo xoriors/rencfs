@@ -111,3 +111,12 @@ fn derive_key_and_hash() {
     assert_eq!(crypto::hash(b"abc"), crypto::hash(b"abc"));
     assert_ne!(crypto::hash(b"abc"), crypto::hash(b"abd"));
 }
+
+#[wasm_bindgen_test]
+fn max_plaintext_len_fits_on_32_bit() {
+    assert_eq!(
+        Cipher::ChaCha20Poly1305.max_plaintext_len(),
+        274_877_906_880
+    );
+    assert_eq!(Cipher::Aes256Gcm.max_plaintext_len(), 68_719_476_704);
+}

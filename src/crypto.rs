@@ -63,12 +63,14 @@ impl Cipher {
     }
 
     /// Max length (in bytes) of the plaintext that can be encrypted before becoming unsafe.
+    ///
+    /// `u64`, not `usize`: the limits do not fit in a 32-bit `usize` (wasm32).
     #[must_use]
     #[allow(clippy::use_self)]
-    pub const fn max_plaintext_len(&self) -> usize {
+    pub const fn max_plaintext_len(&self) -> u64 {
         match self {
-            Cipher::ChaCha20Poly1305 => (2_usize.pow(32) - 1) * 64,
-            Cipher::Aes256Gcm => (2_usize.pow(39) - 256) / 8,
+            Cipher::ChaCha20Poly1305 => (2_u64.pow(32) - 1) * 64,
+            Cipher::Aes256Gcm => (2_u64.pow(39) - 256) / 8,
         }
     }
 }
