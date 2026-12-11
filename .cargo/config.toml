@@ -1,0 +1,4 @@
+# Run `cargo test --target wasm32-unknown-unknown` in Node through wasm-bindgen-test-runner
+# (install it with the same version as `wasm-bindgen` in Cargo.lock).
+[target.wasm32-unknown-unknown]
+runner = "wasm-bindgen-test-runner"

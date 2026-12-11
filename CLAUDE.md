@@ -21,7 +21,7 @@ Platform support: full functionality on **Linux only**. The binary prints a "not
 
 ## Common Development Commands
 
-The toolchain is **nightly** (`rust-toolchain.toml`); the crate uses nightly features (`#![feature(test)]`, `error_generic_member_access`, `seek_stream_len`). Release profile uses `panic = "abort"`, LTO, and `-Dwarnings`.
+The toolchain is **stable** (`rust-toolchain.toml`); the minimum supported Rust version is `rust-version` in `Cargo.toml` (1.87), checked by the `msrv` CI job. No nightly features are used. Release profile uses `panic = "abort"` and LTO; warnings are denied through `RUSTFLAGS=-Dwarnings` in CI and `scripts/check-before-push.sh`.
 
 ### Build / check / format / lint
 - `cargo build` / `cargo build --release`
@@ -55,6 +55,22 @@ Mount flags: `-u/--umount-on-start`, `-s/--allow-root`, `-o/--allow-other`, `-r/
 - Containers need `--device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor:unconfined`
 
 ## Code Architecture
+
+### Cargo features
+
+`default = ["cli", "mount", "fs"]`. Library users can use `default-features = false` to get only the crypto and stream modules (no tokio, FUSE or CLI crate in `cargo tree`); add `features = ["fs"]` for `EncryptedFs` and the helpers.
+
+| Feature | Brings | Gates |
+|---|---|---|
+| `fs` | `tokio`, `tokio-stream`, `futures-util`, `retainer`, `lru`, `atomic-write-file`, `async-trait`, `thread_local` | `rencfs::{encryptedfs, fs_util, arc_hashmap, expire_value, async_util}`, and in `rencfs::crypto`: `copy_from_file`, `copy_from_file_exact`, `atomic_serialize_encrypt_into`, `encrypt_file_name` |
+| `mount` | `fs`, `fuse3` (Linux only) | `rencfs::mount` |
+| `log` | `tracing-subscriber`, `tracing-appender` | `rencfs::log` |
+| `keyring` | `keyring` | `FsError::Keyring` |
+| `cli` | `fs`, `log`, `keyring`, `clap`, `ctrlc`, `rpassword`, `anyhow` | the `rencfs` binary (needs `cli` + `mount`) |
+
+**Wasm (`wasm32-unknown-unknown`).** Without `fs` the crate (`crypto`, `stream_util`, `shush_rs` secrets, `log` if enabled) builds for `wasm32-unknown-unknown`: `cargo build --lib --no-default-features --target wasm32-unknown-unknown`. `getrandom` uses its `js` feature there (target-specific dependency), `ring` compiles C and needs a clang with the wasm32 target, and `shush-rs` does no `mlock`/`mprotect` on Wasm (zeroize on drop still works). Keep `std::time::Instant`/`SystemTime::now()` and `std::fs` out of anything that is not behind `fs`: they panic or fail on this target. The round trip runs in Node: `cargo test --target wasm32-unknown-unknown --no-default-features --test wasm_roundtrip` (runner set in `.cargo/config.toml`; needs `wasm-bindgen-test-runner` from `wasm-bindgen-cli` at the `wasm-bindgen` version in `Cargo.lock`). CI job: `wasm`.
+
+Test/bench/example-only crates (`criterion`, `tracing-test`, `tempfile`, `okaywal`, ...) are `[dev-dependencies]` for non-wasm targets only. CI checks the library-only dependency tree.
 
 ### Technology stack
 Tokio (async runtime) · fuse3 (FUSE, Linux-only dep) · ring (AEAD) · argon2 (KDF) · blake3 (hashing) · rand_chacha (RNG) · shush-rs (secret memory safety) · keyring (OS keyring) · clap (CLI) · tracing (logging) · bincode/serde (inode serialization) · bon (builders)
@@ -91,7 +107,7 @@ Both 256-bit keys, 96-bit nonces.
 
 ## Testing
 
-See [docs/claude/testing.md](docs/claude/testing.md) for the full layout. Quick orientation: unit tests in `src/crypto/{read,write}/test.rs` and `src/encryptedfs/test.rs`; Linux FUSE integration tests in `tests/rencfs_linux_itest.rs` (helpers in `tests/linux_mount_setup/`); Python end-to-end file-operation tests in `tests/python/`; benches in `benches/crypto_read.rs`, `src/crypto/write/bench.rs`, `src/encryptedfs/bench.rs`. Test-environment setup: `docs/readme/Testing.md`.
+See [docs/claude/testing.md](docs/claude/testing.md) for the full layout. Quick orientation: unit tests in `src/crypto/{read,write}/test.rs` and `src/encryptedfs/test.rs`; Linux FUSE integration tests in `tests/rencfs_linux_itest.rs` (helpers in `tests/linux_mount_setup/`); Python end-to-end file-operation tests in `tests/python/`; criterion benches in `benches/crypto_read.rs`, `benches/crypto_write.rs`, `benches/encryptedfs.rs`. Test-environment setup: `docs/readme/Testing.md`.
 
 ## Security Considerations
 

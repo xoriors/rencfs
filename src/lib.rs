@@ -1,6 +1,3 @@
-#![feature(test)]
-#![feature(error_generic_member_access)]
-#![feature(seek_stream_len)]
 //! # Encrypted File System
 //!
 //! An encrypted file system that mounts with FUSE on Linux. It can be used to create encrypted directories.
@@ -14,7 +11,9 @@
 //!
 //! In the following example, we will see how we can use it as a library.
 //!
-//! ## Using [`mount::create_mount_point`] on Linux
+//! ## Using `mount::create_mount_point` on Linux
+//!
+//! Requires the `mount` feature (on by default).
 //!
 //! ### Example
 //!
@@ -28,10 +27,15 @@
 //! use shush_rs::SecretString;
 //!
 //! use rencfs::encryptedfs::PasswordProvider;
+//! # #[cfg(feature = "mount")]
 //! use rencfs::mount::create_mount_point;
+//! # #[cfg(feature = "mount")]
 //! use rencfs::mount::MountPoint;
 //!
 //! /// This will mount and expose the mount point until you press `Enter`, then it will umount and close the program.
+//! # #[cfg(not(feature = "mount"))]
+//! # fn main() {}
+//! # #[cfg(feature = "mount")]
 //! #[tokio::main]
 //! #[allow(clippy::type_complexity)]
 //! async fn main() -> Result<()> {
@@ -284,19 +288,26 @@
 //!     Ok(())
 //! }
 //! ```
-extern crate test;
 
 use std::sync::LazyLock;
 
+#[cfg(feature = "fs")]
 pub mod arc_hashmap;
+#[cfg(feature = "fs")]
 pub mod async_util;
 pub mod crypto;
+#[cfg(feature = "fs")]
 pub mod encryptedfs;
+#[cfg(feature = "fs")]
 pub mod expire_value;
+#[cfg(feature = "fs")]
 pub mod fs_util;
+#[cfg(feature = "log")]
 pub mod log;
+#[cfg(feature = "mount")]
 pub mod mount;
 pub mod stream_util;
+#[cfg(all(test, feature = "fs"))]
 pub(crate) mod test_common;
 
 #[allow(unreachable_code)]

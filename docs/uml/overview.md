@@ -35,7 +35,7 @@ flowchart TD
     %% Detailed EncryptedFS Subgraph
     subgraph "EncryptedFS Details"
         ENC_CORE["Core Module (src/encryptedfs.rs)"]
-        ENC_BENCH["Bench File (src/encryptedfs/bench.rs)"]
+        ENC_BENCH["Bench File (benches/encryptedfs.rs)"]
         ENC_TEST["Test File (src/encryptedfs/test.rs)"]
     end
 
@@ -98,7 +98,7 @@ flowchart TD
     %% Click Events for Core Modules
     click CLI "https://github.com/xoriors/rencfs/blob/main/src/main.rs"
     click FS "https://github.com/xoriors/rencfs/blob/main/src/encryptedfs.rs"
-    click ENC_BENCH "https://github.com/xoriors/rencfs/blob/main/src/encryptedfs/bench.rs"
+    click ENC_BENCH "https://github.com/xoriors/rencfs/blob/main/benches/encryptedfs.rs"
     click ENC_TEST "https://github.com/xoriors/rencfs/blob/main/src/encryptedfs/test.rs"
     click CRYPTO_MAIN "https://github.com/xoriors/rencfs/blob/main/src/crypto.rs"
     click BUF_MUT "https://github.com/xoriors/rencfs/blob/main/src/crypto/buf_mut.rs"

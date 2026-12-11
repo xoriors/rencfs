@@ -63,7 +63,7 @@ logged out, or it may not succeed at all.
 If, after installation, running `rustc --version` in the console fails, this is the most likely reason.
 In that case, please manually add it to the `PATH`.
 
-The project is set up to use the `nightly` toolchain in `rust-toolchain. tool`; on the first build, you will see it fetch the nightly.
+The project builds on the `stable` toolchain, pinned in `rust-toolchain.toml`. The minimum supported Rust version is the `rust-version` in `Cargo.toml` (1.87).
 
 Make sure to add this to your `$PATH` too.
 

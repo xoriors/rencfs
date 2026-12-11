@@ -1,5 +1,33 @@
 # Usage
 
+## Use as a library
+
+The library has no FUSE or CLI dependencies unless you ask for them:
+
+```toml
+[dependencies]
+# crypto and stream modules only (no tokio, no files); this also builds for Wasm
+rencfs = { version = "0.14", default-features = false }
+# crypto + EncryptedFs
+# rencfs = { version = "0.14", default-features = false, features = ["fs"] }
+# add the FUSE mount API (Linux)
+# rencfs = { version = "0.14", default-features = false, features = ["mount"] }
+```
+
+Features: `fs` (`EncryptedFs`, file helpers, tokio), `mount` (`rencfs::mount`, FUSE), `log` (`rencfs::log`), `keyring` (`FsError::Keyring`), `cli` (the binary's dependencies). Default is `cli` + `mount` + `fs`.
+
+### From a Wasm crate
+
+With `default-features = false` the crypto and stream modules (`crypto::create_write`, `create_read`, `Cipher`, `derive_key`, `encrypt`/`decrypt`, hashing) build for `wasm32-unknown-unknown`, in a browser or in Node. `EncryptedFs`, `mount` and the file helpers need the `fs` feature and do not build there. Your setup needs:
+
+- the `wasm32-unknown-unknown` target, and a `clang` that can compile C for it (`ring` builds C code);
+- a JS host with the Web Crypto API for randomness (rencfs already enables `getrandom`'s `js` feature on this target);
+- no `Instant::now()` or `SystemTime::now()` in your own code, they panic there.
+
+```bash
+cargo build --lib --no-default-features --target wasm32-unknown-unknown
+```
+
 <!---
 ## Give it a quick try with Run on Google Cloud
 

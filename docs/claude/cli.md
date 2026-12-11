@@ -2,7 +2,7 @@
 
 Files: `src/main.rs` (entry + platform gate), `src/run.rs` (clap CLI and mount/passwd flows), `src/keyring.rs` (OS keyring), `src/log.rs` (tracing setup)
 
-`keyring` and `run` are **binary-only modules** declared in `main.rs` — they are not part of the library (`src/lib.rs`). `log` is a library module.
+`keyring` and `run` are **binary-only modules** declared in `main.rs` — they are not part of the library (`src/lib.rs`). `log` is a library module behind the `log` feature (implied by `cli`). The binary has `required-features = ["cli", "mount"]`; the CLI-only crates (`clap`, `ctrlc`, `rpassword`, `anyhow`, `keyring`) are optional dependencies enabled by `cli`.
 
 ## Platform gate (`main.rs`)
 

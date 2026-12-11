@@ -5,7 +5,6 @@ use lru::LruCache;
 use num_format::{Locale, ToFormattedString};
 use serde::{Deserialize, Serialize};
 use shush_rs::{ExposeSecret, SecretBox, SecretString, SecretVec};
-use std::backtrace::Backtrace;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Debug;
 use std::fs::{DirEntry, File, OpenOptions, ReadDir};
@@ -32,7 +31,6 @@ use crate::expire_value::{ExpireValue, ValueProvider};
 use crate::{crypto, fs_util, stream_util};
 use bon::bon;
 
-mod bench;
 #[cfg(test)]
 mod test;
 
@@ -247,13 +245,11 @@ pub enum FsError {
     Io {
         #[from]
         source: io::Error,
-        backtrace: Backtrace,
     },
     #[error("serialize error: {source}")]
     SerializeError {
         #[from]
         source: bincode::Error,
-        backtrace: Backtrace,
     },
     #[error("item not found: {0}")]
     NotFound(&'static str),
@@ -281,25 +277,22 @@ pub enum FsError {
     Crypto {
         #[from]
         source: crypto::Error,
-        backtrace: Backtrace,
     },
+    #[cfg(feature = "keyring")]
     #[error("keyring error: {source}")]
     Keyring {
         #[from]
         source: keyring::Error,
-        backtrace: Backtrace,
     },
     #[error("parse int error: {source}")]
     ParseIntError {
         #[from]
         source: ParseIntError,
-        backtrace: Backtrace,
     },
     #[error("tokio join error: {source}")]
     JoinError {
         #[from]
         source: JoinError,
-        backtrace: Backtrace,
     },
     #[error("max filesize exceeded, max allowed {0}")]
     MaxFilesizeExceeded(usize),
@@ -1423,9 +1416,9 @@ impl EncryptedFs {
             }
             // keep block size to max the cipher can handle
             #[allow(clippy::cast_possible_truncation)]
-            let buf = if offset + buf.len() as u64 > self.cipher.max_plaintext_len() as u64 {
+            let buf = if offset + buf.len() as u64 > self.cipher.max_plaintext_len() {
                 warn!("reading more than max block size, truncating");
-                buf.split_at_mut(self.cipher.max_plaintext_len() - offset as usize)
+                buf.split_at_mut((self.cipher.max_plaintext_len() - offset) as usize)
                     .0
             } else {
                 buf
@@ -1637,9 +1630,10 @@ impl EncryptedFs {
 
         // write new data
         let (pos, len) = {
-            if offset > self.cipher.max_plaintext_len() as u64 {
+            if offset > self.cipher.max_plaintext_len() {
+                #[allow(clippy::cast_possible_truncation)]
                 return Err(FsError::MaxFilesizeExceeded(
-                    self.cipher.max_plaintext_len(),
+                    self.cipher.max_plaintext_len() as usize,
                 ));
             }
             let writer = ctx.writer.as_mut().unwrap();
@@ -1653,9 +1647,9 @@ impl EncryptedFs {
             }
             // keep block size to max the cipher can handle
             #[allow(clippy::cast_possible_truncation)]
-            let buf = if offset + buf.len() as u64 > self.cipher.max_plaintext_len() as u64 {
+            let buf = if offset + buf.len() as u64 > self.cipher.max_plaintext_len() {
                 warn!("writing more than max block size, truncating");
-                &buf[..(self.cipher.max_plaintext_len() - offset as usize)]
+                &buf[..(self.cipher.max_plaintext_len() - offset) as usize]
             } else {
                 buf
             };
