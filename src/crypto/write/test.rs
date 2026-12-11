@@ -829,7 +829,7 @@ fn test_writer_seek_blocks_chacha() {
     writer.seek(SeekFrom::End(42)).unwrap();
     assert_eq!(
         writer.stream_position().unwrap(),
-        cursor_random.stream_len().unwrap() + 42
+        crate::crypto::read::stream_len(&mut cursor_random).unwrap() + 42
     );
     // Cursor does not write zeros if we seek after end, so we write our own instead of seeking
     cursor_random.seek(SeekFrom::End(0)).unwrap();
@@ -844,7 +844,7 @@ fn test_writer_seek_blocks_chacha() {
         .unwrap();
     assert_eq!(
         writer.stream_position().unwrap(),
-        cursor_random.stream_len().unwrap() + 10 * BLOCK_SIZE as u64 + 43
+        crate::crypto::read::stream_len(&mut cursor_random).unwrap() + 10 * BLOCK_SIZE as u64 + 43
     );
     // Cursor does not write zeros if we seek after end, so we write our own instead of seeking
     cursor_random.seek(SeekFrom::End(0)).unwrap();
@@ -859,7 +859,7 @@ fn test_writer_seek_blocks_chacha() {
     writer.seek(SeekFrom::End(42)).unwrap();
     assert_eq!(
         writer.stream_position().unwrap(),
-        cursor_random.stream_len().unwrap() + 42
+        crate::crypto::read::stream_len(&mut cursor_random).unwrap() + 42
     );
     // Cursor does not write zeros if we seek after end, so we write our own instead of seeking
     cursor_random.seek(SeekFrom::End(0)).unwrap();
@@ -868,12 +868,12 @@ fn test_writer_seek_blocks_chacha() {
     cursor_random.write_all(&data).unwrap();
     assert_eq!(
         writer.stream_position().unwrap(),
-        cursor_random.stream_len().unwrap()
+        crate::crypto::read::stream_len(&mut cursor_random).unwrap()
     );
     writer.seek(SeekFrom::End(42)).unwrap();
     assert_eq!(
         writer.stream_position().unwrap(),
-        cursor_random.stream_len().unwrap() + 42
+        crate::crypto::read::stream_len(&mut cursor_random).unwrap() + 42
     );
     // Cursor does not write zeros if we seek after the end, so we write our own instead of seeking
     cursor_random.seek(SeekFrom::End(0)).unwrap();
@@ -1002,7 +1002,7 @@ fn test_writer_seek_blocks_aes() {
     writer.seek(SeekFrom::End(42)).unwrap();
     assert_eq!(
         writer.stream_position().unwrap(),
-        cursor_random.stream_len().unwrap() + 42
+        crate::crypto::read::stream_len(&mut cursor_random).unwrap() + 42
     );
     // Cursor does not write zeros if we seek after end, so we write our own instead of seeking
     cursor_random.seek(SeekFrom::End(0)).unwrap();
@@ -1017,7 +1017,7 @@ fn test_writer_seek_blocks_aes() {
         .unwrap();
     assert_eq!(
         writer.stream_position().unwrap(),
-        cursor_random.stream_len().unwrap() + 10 * BLOCK_SIZE as u64 + 43
+        crate::crypto::read::stream_len(&mut cursor_random).unwrap() + 10 * BLOCK_SIZE as u64 + 43
     );
     // Cursor does not write zeros if we seek after end, so we write our own instead of seeking
     cursor_random.seek(SeekFrom::End(0)).unwrap();
@@ -1032,7 +1032,7 @@ fn test_writer_seek_blocks_aes() {
     writer.seek(SeekFrom::End(42)).unwrap();
     assert_eq!(
         writer.stream_position().unwrap(),
-        cursor_random.stream_len().unwrap() + 42
+        crate::crypto::read::stream_len(&mut cursor_random).unwrap() + 42
     );
     // Cursor does not write zeros if we seek after end, so we write our own instead of seeking
     cursor_random.seek(SeekFrom::End(0)).unwrap();
@@ -1041,12 +1041,12 @@ fn test_writer_seek_blocks_aes() {
     cursor_random.write_all(&data).unwrap();
     assert_eq!(
         writer.stream_position().unwrap(),
-        cursor_random.stream_len().unwrap()
+        crate::crypto::read::stream_len(&mut cursor_random).unwrap()
     );
     writer.seek(SeekFrom::End(42)).unwrap();
     assert_eq!(
         writer.stream_position().unwrap(),
-        cursor_random.stream_len().unwrap() + 42
+        crate::crypto::read::stream_len(&mut cursor_random).unwrap() + 42
     );
     // Cursor does not write zeros if we seek after the end, so we write our own instead of seeking
     cursor_random.seek(SeekFrom::End(0)).unwrap();

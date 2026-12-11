@@ -9,8 +9,28 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0 # TODO: remove this when we cache the builds
+  # Warnings fail the build (this used to live in the release profile, which needed nightly)
+  RUSTFLAGS: -Dwarnings
 
 jobs:
+  msrv:
+    name: minimum supported Rust version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: setup Rust
+        run: |
+          MSRV=$(grep -m1 '^rust-version' Cargo.toml | cut -d '"' -f2)
+          rustup toolchain install "$MSRV" --profile minimal
+          rustup override set "$MSRV"
+          rustc --version
+
+      - name: build and test the library on the MSRV
+        run: |
+          cargo build --lib --all-features
+          cargo test --release --lib --all-features
+
   tests:
     name: build and tests
     runs-on: ${{ matrix.os }}
@@ -23,8 +43,8 @@ jobs:
 
       - name: setup Rust
         run: |
-          rustup toolchain install nightly --component rust-docs
-          rustup default nightly
+          rustup toolchain install stable --component rust-docs
+          rustup default stable
           rustup component add rustc          # Rust compiler
           rustup component add cargo          # Rust package manager
           rustup component add clippy         # Linting tool
