@@ -64,6 +64,16 @@ jobs:
           cargo build --all-targets --all-features
           cargo build --release --all-targets --all-features
 
+      - name: library-only build has no FUSE or CLI crate
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          cargo build --lib --no-default-features
+          if cargo tree -e normal --no-default-features | grep -E '(^|[^a-z0-9_-])(fuse3|clap|rpassword|ctrlc|keyring) v'; then
+            echo "::error::library-only build pulls in a FUSE or CLI crate"
+            exit 1
+          fi
+
       - name: fmt check
         run: cargo fmt --all -- --check
 

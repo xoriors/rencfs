@@ -56,6 +56,19 @@ Mount flags: `-u/--umount-on-start`, `-s/--allow-root`, `-o/--allow-other`, `-r/
 
 ## Code Architecture
 
+### Cargo features
+
+`default = ["cli", "mount"]`. Library users can use `default-features = false` to get the encryption core (crypto, `EncryptedFs`, helpers) with no FUSE or CLI crate in `cargo tree`.
+
+| Feature | Brings | Gates |
+|---|---|---|
+| `mount` | `fuse3` (Linux only) | `rencfs::mount` |
+| `log` | `tracing-subscriber`, `tracing-appender` | `rencfs::log` |
+| `keyring` | `keyring` | `FsError::Keyring` |
+| `cli` | `log`, `keyring`, `clap`, `ctrlc`, `rpassword`, `anyhow` | the `rencfs` binary (needs `cli` + `mount`) |
+
+Test/bench/example-only crates (`criterion`, `tracing-test`, `tempfile`, `okaywal`, ...) are `[dev-dependencies]`. CI checks the library-only dependency tree.
+
 ### Technology stack
 Tokio (async runtime) · fuse3 (FUSE, Linux-only dep) · ring (AEAD) · argon2 (KDF) · blake3 (hashing) · rand_chacha (RNG) · shush-rs (secret memory safety) · keyring (OS keyring) · clap (CLI) · tracing (logging) · bincode/serde (inode serialization) · bon (builders)
 

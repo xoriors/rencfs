@@ -16,6 +16,7 @@ use crate::crypto::buf_mut::BufMut;
 use crate::crypto::read::ExistingNonceSequence;
 use crate::{crypto, decrypt_block, stream_util};
 
+#[cfg(test)]
 mod test;
 
 #[cfg(test)]

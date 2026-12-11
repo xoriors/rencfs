@@ -1,4 +1,4 @@
-#![cfg(target_os = "linux")]
+#![cfg(all(target_os = "linux", feature = "mount"))]
 mod linux_mount_setup;
 use linux_mount_setup::{count_files, TestGuard, DATA_PATH, MOUNT_PATH};
 use std::{

@@ -13,6 +13,7 @@ use crate::crypto::buf_mut::BufMut;
 use crate::crypto::write::BLOCK_SIZE;
 use crate::stream_util;
 
+#[cfg(test)]
 mod test;
 
 /// Reads encrypted content from the wrapped Reader.

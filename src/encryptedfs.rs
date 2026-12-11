@@ -278,6 +278,7 @@ pub enum FsError {
         #[from]
         source: crypto::Error,
     },
+    #[cfg(feature = "keyring")]
     #[error("keyring error: {source}")]
     Keyring {
         #[from]

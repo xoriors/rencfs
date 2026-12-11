@@ -15,7 +15,6 @@ documentation = "https://docs.rs/rencfs"
 exclude = [".github/"]
 
 [dependencies]
-clap = { version = "4.5.4", features = ["derive", "cargo"] }
 libc = "0.2.153"
 serde = { version = "1.0.197", features = ["derive"] }
 bincode = "1.3.3"
@@ -31,35 +30,64 @@ tracing = { version = "0.1.40", features = [
     "max_level_trace",
     "release_max_level_debug",
 ] }
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-tracing-appender = "0.2.3"
-tracing-test = "0.2.4"
-ctrlc = { version = "3.1.9", features = ["termination"] }
 strum = "0.26.2"
 strum_macros = "0.26.2"
-rpassword = "7.3.1"
-anyhow = "1.0.82"
 argon2 = "0.5.3"
-keyring = "2.3.2"
 retainer = "0.3.0"
 num-format = "0.4.4"
 ring = "0.17.12"
 hex = "0.4.3"
 rand_chacha = "0.3.1"
 lru = "0.12.3"
-okaywal = "0.3.1"
 atomic-write-file = "0.2.2"
-tempfile = "3.10.1"
 async-trait = "0.1.80"
 blake3 = "=0.1.3"
 thread_local = "1.1.8"
 subtle = "2.6.1"
 bon = "3.3.0"
 shush-rs = "0.1.10"
-criterion = { version = "0.5.1", features = ["html_reports"] }
+
+# Optional: binary, logging and keyring support (see [features])
+clap = { version = "4.5.4", features = ["derive", "cargo"], optional = true }
+tracing-subscriber = { version = "0.3", features = ["env-filter"], optional = true }
+tracing-appender = { version = "0.2.3", optional = true }
+ctrlc = { version = "3.1.9", features = ["termination"], optional = true }
+rpassword = { version = "7.3.1", optional = true }
+anyhow = { version = "1.0.82", optional = true }
+keyring = { version = "2.3.2", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-fuse3 = { version = "0.8.1", features = ["tokio-runtime", "unprivileged"] }
+fuse3 = { version = "0.8.1", features = ["tokio-runtime", "unprivileged"], optional = true }
+
+[dev-dependencies]
+anyhow = "1.0.82"
+criterion = { version = "0.5.1", features = ["html_reports"] }
+okaywal = "0.3.1"
+rpassword = "7.3.1"
+tempfile = "3.10.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-test = "0.2.4"
+
+[features]
+# `cargo install rencfs` and existing users keep today's behaviour.
+default = ["cli", "mount"]
+# FUSE mount API (`rencfs::mount`); pulls in `fuse3` on Linux.
+mount = ["dep:fuse3"]
+# `rencfs::log`: tracing subscriber setup.
+log = ["dep:tracing-subscriber", "dep:tracing-appender"]
+# `FsError::Keyring` variant (OS keyring errors).
+keyring = ["dep:keyring"]
+# Everything the `rencfs` binary needs besides `mount`.
+cli = ["log", "keyring", "dep:clap", "dep:ctrlc", "dep:rpassword", "dep:anyhow"]
+
+[[bin]]
+name = "rencfs"
+path = "src/main.rs"
+required-features = ["cli", "mount"]
+
+[[example]]
+name = "mount"
+required-features = ["mount"]
 
 [[bench]]
 name = "crypto_read"
