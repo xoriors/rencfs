@@ -91,7 +91,7 @@ Both 256-bit keys, 96-bit nonces.
 
 ## Testing
 
-See [docs/claude/testing.md](docs/claude/testing.md) for the full layout. Quick orientation: unit tests in `src/crypto/{read,write}/test.rs` and `src/encryptedfs/test.rs`; Linux FUSE integration tests in `tests/rencfs_linux_itest.rs` (helpers in `tests/linux_mount_setup/`); Python end-to-end file-operation tests in `tests/python/`; benches in `benches/crypto_read.rs`, `src/crypto/write/bench.rs`, `src/encryptedfs/bench.rs`. Test-environment setup: `docs/readme/Testing.md`.
+See [docs/claude/testing.md](docs/claude/testing.md) for the full layout. Quick orientation: unit tests in `src/crypto/{read,write}/test.rs` and `src/encryptedfs/test.rs`; Linux FUSE integration tests in `tests/rencfs_linux_itest.rs` (helpers in `tests/linux_mount_setup/`); Python end-to-end file-operation tests in `tests/python/`; criterion benches in `benches/crypto_read.rs`, `benches/crypto_write.rs`, `benches/encryptedfs.rs`. Test-environment setup: `docs/readme/Testing.md`.
 
 ## Security Considerations
 
