@@ -37,5 +37,5 @@ Content is encrypted in independent blocks so seeks don't require decrypting the
 ## Tests and benchmarks
 
 - `src/crypto/read/test.rs`, `src/crypto/write/test.rs` — unit tests
-- `src/crypto/write/bench.rs` — nightly `#![feature(test)]` benches
+- `benches/crypto_write.rs` — criterion write benches (`harness = false`)
 - `benches/crypto_read.rs` — criterion bench (`harness = false`)

@@ -21,7 +21,7 @@ jobs:
       - name: setup Rust
         uses: actions-rs/toolchain@v1
         with:
-          toolchain: nightly
+          toolchain: stable
           components: rustfmt, clippy
           profile: minimal
 

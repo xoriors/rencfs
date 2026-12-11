@@ -1,10 +1,9 @@
-cargo-features = ["profile-rustflags"]
-
 [package]
 name = "rencfs"
 description = "WARNING! UNDER ACTIVE DEVELOPMENT. An encrypted file system that is mounted with FUSE on Linux. It can be used to create encrypted directories."
 version = "0.14.11"
 edition = "2021"
+rust-version = "1.87"
 license = "MIT OR Apache-2.0"
 authors = ["Radu Marias <hello@xorio.rs>"]
 homepage = "https://xoriors.github.io/rencfs"
@@ -64,6 +63,14 @@ fuse3 = { version = "0.8.1", features = ["tokio-runtime", "unprivileged"] }
 
 [[bench]]
 name = "crypto_read"
+harness = false
+
+[[bench]]
+name = "crypto_write"
+harness = false
+
+[[bench]]
+name = "encryptedfs"
 harness = false
 
 [lints.rust]
@@ -228,8 +235,6 @@ harness = false
 
 [profile.release]
 panic = "abort" # This leads to better optimizations and smaller binaries (and is the default in Wasm anyways).
-# Treat warnings as errors in release builds
-rustflags = ["-Dwarnings"]
 lto = true
 
 [package.metadata.aur]

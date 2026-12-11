@@ -21,7 +21,7 @@ Platform support: full functionality on **Linux only**. The binary prints a "not
 
 ## Common Development Commands
 
-The toolchain is **nightly** (`rust-toolchain.toml`); the crate uses nightly features (`#![feature(test)]`, `error_generic_member_access`, `seek_stream_len`). Release profile uses `panic = "abort"`, LTO, and `-Dwarnings`.
+The toolchain is **stable** (`rust-toolchain.toml`); the minimum supported Rust version is `rust-version` in `Cargo.toml` (1.87), checked by the `msrv` CI job. No nightly features are used. Release profile uses `panic = "abort"` and LTO; warnings are denied through `RUSTFLAGS=-Dwarnings` in CI and `scripts/check-before-push.sh`.
 
 ### Build / check / format / lint
 - `cargo build` / `cargo build --release`

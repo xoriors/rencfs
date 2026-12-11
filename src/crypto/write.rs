@@ -16,7 +16,6 @@ use crate::crypto::buf_mut::BufMut;
 use crate::crypto::read::ExistingNonceSequence;
 use crate::{crypto, decrypt_block, stream_util};
 
-mod bench;
 mod test;
 
 #[cfg(test)]
@@ -239,7 +238,7 @@ impl<W: CryptoInnerWriter + Send + Sync> Write for RingCryptoWrite<W> {
                     io::ErrorKind::NotConnected,
                     "downcast failed",
                 ))?;
-            let stream_len = writer.stream_len()?;
+            let stream_len = crate::crypto::read::stream_len(writer)?;
             if stream_len > block_index * self.ciphertext_block_size as u64 {
                 self.decrypt_block()?;
             }
@@ -330,7 +329,7 @@ impl<W: CryptoInnerWriter + Send + Sync> RingCryptoWrite<W> {
                 io::ErrorKind::NotConnected,
                 "downcast failed",
             ))?;
-        let ciphertext_len = writer.stream_len()?;
+        let ciphertext_len = crate::crypto::read::stream_len(writer)?;
         if ciphertext_len == 0 && self.buf.available() == 0 {
             return Ok(0);
         }
@@ -419,7 +418,8 @@ impl<W: CryptoInnerWriter + Send + Sync> Seek for RingCryptoWrite<W> {
                     io::ErrorKind::NotConnected,
                     "downcast failed",
                 ))?;
-            let last_block_index = writer.stream_len()? / self.ciphertext_block_size as u64;
+            let last_block_index =
+                crate::crypto::read::stream_len(writer)? / self.ciphertext_block_size as u64;
             let target_block_index = new_block_index.min(last_block_index);
             writer.seek(SeekFrom::Start(
                 target_block_index * self.ciphertext_block_size as u64,
