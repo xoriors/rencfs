@@ -58,16 +58,19 @@ Mount flags: `-u/--umount-on-start`, `-s/--allow-root`, `-o/--allow-other`, `-r/
 
 ### Cargo features
 
-`default = ["cli", "mount"]`. Library users can use `default-features = false` to get the encryption core (crypto, `EncryptedFs`, helpers) with no FUSE or CLI crate in `cargo tree`.
+`default = ["cli", "mount", "fs"]`. Library users can use `default-features = false` to get only the crypto and stream modules (no tokio, FUSE or CLI crate in `cargo tree`); add `features = ["fs"]` for `EncryptedFs` and the helpers.
 
 | Feature | Brings | Gates |
 |---|---|---|
-| `mount` | `fuse3` (Linux only) | `rencfs::mount` |
+| `fs` | `tokio`, `tokio-stream`, `futures-util`, `retainer`, `lru`, `atomic-write-file`, `async-trait`, `thread_local` | `rencfs::{encryptedfs, fs_util, arc_hashmap, expire_value, async_util}`, and in `rencfs::crypto`: `copy_from_file`, `copy_from_file_exact`, `atomic_serialize_encrypt_into`, `encrypt_file_name` |
+| `mount` | `fs`, `fuse3` (Linux only) | `rencfs::mount` |
 | `log` | `tracing-subscriber`, `tracing-appender` | `rencfs::log` |
 | `keyring` | `keyring` | `FsError::Keyring` |
-| `cli` | `log`, `keyring`, `clap`, `ctrlc`, `rpassword`, `anyhow` | the `rencfs` binary (needs `cli` + `mount`) |
+| `cli` | `fs`, `log`, `keyring`, `clap`, `ctrlc`, `rpassword`, `anyhow` | the `rencfs` binary (needs `cli` + `mount`) |
 
-Test/bench/example-only crates (`criterion`, `tracing-test`, `tempfile`, `okaywal`, ...) are `[dev-dependencies]`. CI checks the library-only dependency tree.
+**Wasm (`wasm32-unknown-unknown`).** Without `fs` the crate (`crypto`, `stream_util`, `shush_rs` secrets, `log` if enabled) builds for `wasm32-unknown-unknown`: `cargo build --lib --no-default-features --target wasm32-unknown-unknown`. `getrandom` uses its `js` feature there (target-specific dependency), `ring` compiles C and needs a clang with the wasm32 target, and `shush-rs` does no `mlock`/`mprotect` on Wasm (zeroize on drop still works). Keep `std::time::Instant`/`SystemTime::now()` and `std::fs` out of anything that is not behind `fs`: they panic or fail on this target. The round trip runs in Node: `cargo test --target wasm32-unknown-unknown --no-default-features --test wasm_roundtrip` (runner set in `.cargo/config.toml`; needs `wasm-bindgen-test-runner` from `wasm-bindgen-cli` at the `wasm-bindgen` version in `Cargo.lock`). CI job: `wasm`.
+
+Test/bench/example-only crates (`criterion`, `tracing-test`, `tempfile`, `okaywal`, ...) are `[dev-dependencies]` for non-wasm targets only. CI checks the library-only dependency tree.
 
 ### Technology stack
 Tokio (async runtime) · fuse3 (FUSE, Linux-only dep) · ring (AEAD) · argon2 (KDF) · blake3 (hashing) · rand_chacha (RNG) · shush-rs (secret memory safety) · keyring (OS keyring) · clap (CLI) · tracing (logging) · bincode/serde (inode serialization) · bon (builders)

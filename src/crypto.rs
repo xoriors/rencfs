@@ -1,8 +1,11 @@
+#[cfg(feature = "fs")]
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::io::{Read, Seek, Write};
 use std::num::ParseIntError;
+#[cfg(feature = "fs")]
 use std::path::{Path, PathBuf};
+#[cfg(feature = "fs")]
 use std::str::FromStr;
 
 use argon2::Argon2;
@@ -11,6 +14,7 @@ use base64::engine::general_purpose::NO_PAD;
 use base64::engine::GeneralPurpose;
 use base64::{DecodeError, Engine};
 use hex::FromHexError;
+#[cfg(feature = "fs")]
 use num_format::{Locale, ToFormattedString};
 use rand_chacha::rand_core::{CryptoRng, RngCore, SeedableRng};
 use rand_chacha::ChaCha20Rng;
@@ -19,13 +23,19 @@ use serde::{Deserialize, Serialize};
 use shush_rs::{ExposeSecret, SecretString, SecretVec};
 use strum_macros::{Display, EnumIter, EnumString};
 use thiserror::Error;
-use tracing::{debug, instrument};
+#[cfg(feature = "fs")]
+use tracing::debug;
+use tracing::instrument;
 use write::CryptoInnerWriter;
 
 use crate::crypto::read::{CryptoRead, CryptoReadSeek, RingCryptoRead};
 use crate::crypto::write::{CryptoWrite, CryptoWriteSeek, RingCryptoWrite};
+#[cfg(feature = "fs")]
 use crate::encryptedfs::FsResult;
-use crate::{fs_util, stream_util};
+#[cfg(feature = "fs")]
+use crate::fs_util;
+#[cfg(feature = "fs")]
+use crate::stream_util;
 
 pub mod buf_mut;
 pub mod read;
@@ -233,6 +243,7 @@ pub fn derive_key(password: &SecretString, cipher: Cipher, salt: &[u8]) -> Resul
     Ok(SecretVec::new(Box::new(dk)))
 }
 
+#[cfg(feature = "fs")]
 #[allow(clippy::missing_errors_doc)]
 pub fn encrypt_file_name(
     name: &SecretString,
@@ -292,6 +303,7 @@ pub fn hash_secret_vec(data: &SecretVec<u8>) -> [u8; 32] {
 }
 
 /// Copy from `pos` position in file `len` bytes
+#[cfg(feature = "fs")]
 #[instrument(skip(w, key), fields(pos = pos.to_formatted_string(& Locale::en), len = len.to_formatted_string(& Locale::en)))]
 #[allow(clippy::missing_errors_doc)]
 pub fn copy_from_file_exact(
@@ -307,6 +319,7 @@ pub fn copy_from_file_exact(
     Ok(())
 }
 
+#[cfg(feature = "fs")]
 #[allow(clippy::missing_errors_doc)]
 pub fn copy_from_file(
     file: PathBuf,
@@ -362,6 +375,7 @@ where
     Ok(writer)
 }
 
+#[cfg(feature = "fs")]
 pub fn atomic_serialize_encrypt_into<T>(
     file: &Path,
     value: &T,
@@ -379,7 +393,7 @@ where
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "fs"))]
 mod tests {
     use super::*;
 

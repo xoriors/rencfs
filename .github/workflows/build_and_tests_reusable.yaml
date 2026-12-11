@@ -31,6 +31,46 @@ jobs:
           cargo build --lib --all-features
           cargo test --release --lib --all-features
 
+  wasm:
+    name: wasm32 (crypto and stream modules, round trip in Node)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: setup Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+          rustc --version
+
+      # ring compiles C for wasm32-unknown-unknown, which needs a clang that targets Wasm.
+      - name: setup clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+          clang --version
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # the CLI must match the `wasm-bindgen` version in Cargo.lock exactly
+      - name: install wasm-bindgen-cli at the locked version
+        run: |
+          VERSION=$(awk '/^name = "wasm-bindgen"$/ {getline; gsub(/[^0-9.]/, "", $0); print; exit}' Cargo.lock)
+          echo "wasm-bindgen $VERSION"
+          cargo install wasm-bindgen-cli --locked --version "$VERSION"
+
+      - name: build the library for wasm32
+        run: |
+          cargo build --lib --no-default-features --target wasm32-unknown-unknown
+          cargo clippy --lib --no-default-features --target wasm32-unknown-unknown
+
+      - name: encrypt then decrypt a stream in Node
+        env:
+          WASM_BINDGEN_TEST_TIMEOUT: 300
+        run: cargo test --target wasm32-unknown-unknown --no-default-features --test wasm_roundtrip
+
   tests:
     name: build and tests
     runs-on: ${{ matrix.os }}
@@ -69,8 +109,8 @@ jobs:
         shell: bash
         run: |
           cargo build --lib --no-default-features
-          if cargo tree -e normal --no-default-features | grep -E '(^|[^a-z0-9_-])(fuse3|clap|rpassword|ctrlc|keyring) v'; then
-            echo "::error::library-only build pulls in a FUSE or CLI crate"
+          if cargo tree -e normal --no-default-features | grep -E '(^|[^a-z0-9_-])(fuse3|clap|rpassword|ctrlc|keyring|tokio) v'; then
+            echo "::error::library-only build pulls in a FUSE, CLI or tokio crate"
             exit 1
           fi
 

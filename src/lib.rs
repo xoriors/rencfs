@@ -291,11 +291,16 @@
 
 use std::sync::LazyLock;
 
+#[cfg(feature = "fs")]
 pub mod arc_hashmap;
+#[cfg(feature = "fs")]
 pub mod async_util;
 pub mod crypto;
+#[cfg(feature = "fs")]
 pub mod encryptedfs;
+#[cfg(feature = "fs")]
 pub mod expire_value;
+#[cfg(feature = "fs")]
 pub mod fs_util;
 #[cfg(feature = "log")]
 pub mod log;

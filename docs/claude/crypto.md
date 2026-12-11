@@ -32,7 +32,12 @@ Content is encrypted in independent blocks so seeks don't require decrypting the
 - String/name encryption: `encrypt`, `decrypt` (base64 via the `BASE64` engine, no padding), `encrypt_file_name`, `decrypt_file_name`, `hash_file_name` (`.`/`..` get a `$` prefix instead of hashing)
 - Key derivation: `derive_key` (Argon2 over password + salt)
 - Hashing: `hash`, `hash_reader`, `hash_secret_string`, `hash_secret_vec` — all blake3, 32-byte output
+- File-based (need the `fs` feature): `copy_from_file`, `copy_from_file_exact`, `atomic_serialize_encrypt_into`, `encrypt_file_name`
 - Misc: `create_rng` (ChaCha20Rng from entropy), `serialize_encrypt_into`, `atomic_serialize_encrypt_into` (bincode + encryption, the atomic variant uses `atomic-write-file`), `copy_from_file`, `copy_from_file_exact`
+
+## Wasm
+
+This module builds for `wasm32-unknown-unknown` with `default-features = false` (no `fs` feature). With `fs` off these are not available: `copy_from_file`, `copy_from_file_exact`, `atomic_serialize_encrypt_into` and `encrypt_file_name` (they use `std::fs`, `fs_util` and `FsResult` from `encryptedfs`). Everything else is: stream constructors, `encrypt`/`decrypt`, `decrypt_file_name`, `derive_key`, hashing, `create_rng`, `serialize_encrypt_into`, `crypto::Error`. Nothing here may use `Instant`/`SystemTime::now()` or `std::fs` without the `fs` gate. Round trip tests: `tests/wasm_roundtrip.rs` (run in Node, see CLAUDE.md).
 
 ## Tests and benchmarks
 
