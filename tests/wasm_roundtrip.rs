@@ -71,7 +71,8 @@ fn seek_and_read_in_the_middle() {
         let encrypted = encrypt_stream(&plain, cipher, &key);
         let mut reader = crypto::create_read_seek(Cursor::new(encrypted), cipher, &key);
 
-        // starts in the second block and crosses into the third
+        // BLOCK_SIZE (256 KB, crate-private): start 10 bytes before the end of
+        // the first block and read across the second into the third
         let pos = 256 * 1024 - 10;
         reader.seek(SeekFrom::Start(pos as u64)).unwrap();
         let mut buf = vec![0_u8; 300 * 1024];
