@@ -34,6 +34,8 @@ jobs:
   wasm:
     name: wasm32 (crypto and stream modules, round trip in Node)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
