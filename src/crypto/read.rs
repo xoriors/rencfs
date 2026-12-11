@@ -13,6 +13,7 @@ use crate::crypto::buf_mut::BufMut;
 use crate::crypto::write::BLOCK_SIZE;
 use crate::stream_util;
 
+#[cfg(test)]
 mod test;
 
 /// Reads encrypted content from the wrapped Reader.
@@ -70,8 +71,6 @@ macro_rules! decrypt_block {
         }
     }};
 }
-
-pub(crate) use decrypt_block;
 
 #[allow(clippy::module_name_repetitions)]
 pub struct RingCryptoRead<R: Read> {
@@ -165,7 +164,7 @@ impl<R: Read + Seek> RingCryptoRead<R> {
     }
 
     fn get_plaintext_len(&mut self) -> io::Result<u64> {
-        let ciphertext_len = self.input.as_mut().unwrap().stream_len()?;
+        let ciphertext_len = stream_len(self.input.as_mut().unwrap())?;
         if ciphertext_len == 0 {
             return Ok(0);
         }
@@ -246,3 +245,15 @@ impl<R: Read + Seek> Seek for RingCryptoRead<R> {
 }
 
 impl<R: Read + Seek + Send + Sync> CryptoReadSeek<R> for RingCryptoRead<R> {}
+
+/// Length of a seekable stream, leaving its position unchanged.
+///
+/// Stable replacement for the unstable `Seek::stream_len`.
+pub(crate) fn stream_len<S: Seek + ?Sized>(stream: &mut S) -> io::Result<u64> {
+    let pos = stream.stream_position()?;
+    let len = stream.seek(SeekFrom::End(0))?;
+    if pos != len {
+        stream.seek(SeekFrom::Start(pos))?;
+    }
+    Ok(len)
+}

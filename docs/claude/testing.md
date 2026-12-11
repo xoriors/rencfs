@@ -15,7 +15,7 @@
 Things to know:
 
 - `BLOCK_SIZE` is **100 bytes under `#[cfg(test)]`** (256 KB otherwise) so small files span multiple blocks; `stream_util::BUF_SIZE` also shrinks in tests. Don't write tests that assume the production sizes.
-- Benches use nightly `#![feature(test)]` in-tree (`src/crypto/write/bench.rs`, `src/encryptedfs/bench.rs`) plus a criterion bench in `benches/crypto_read.rs` (`harness = false`).
+- Benches are criterion benches in `benches/` (`crypto_read.rs`, `crypto_write.rs`, `encryptedfs.rs`, all `harness = false`). They link the library without `cfg(test)`, so they use the production 256 KB block size.
 - Integration tests are `#![cfg(target_os = "linux")]` and need FUSE (`/dev/fuse`); in containers add `--device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor:unconfined`.
 - Environment setup for VSCode/Codespaces/containers: `docs/readme/Testing.md`.
 

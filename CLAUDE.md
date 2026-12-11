@@ -21,7 +21,7 @@ Platform support: full functionality on **Linux only**. The binary prints a "not
 
 ## Common Development Commands
 
-The toolchain is **nightly** (`rust-toolchain.toml`); the crate uses nightly features (`#![feature(test)]`, `error_generic_member_access`, `seek_stream_len`). Release profile uses `panic = "abort"`, LTO, and `-Dwarnings`.
+The toolchain is **stable** (`rust-toolchain.toml`); the minimum supported Rust version is `rust-version` in `Cargo.toml` (1.87), checked by the `msrv` CI job. No nightly features are used. Release profile uses `panic = "abort"` and LTO; warnings are denied through `RUSTFLAGS=-Dwarnings` in CI and `scripts/check-before-push.sh`.
 
 ### Build / check / format / lint
 - `cargo build` / `cargo build --release`
@@ -55,6 +55,19 @@ Mount flags: `-u/--umount-on-start`, `-s/--allow-root`, `-o/--allow-other`, `-r/
 - Containers need `--device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor:unconfined`
 
 ## Code Architecture
+
+### Cargo features
+
+`default = ["cli", "mount"]`. Library users can use `default-features = false` to get the encryption core (crypto, `EncryptedFs`, helpers) with no FUSE or CLI crate in `cargo tree`.
+
+| Feature | Brings | Gates |
+|---|---|---|
+| `mount` | `fuse3` (Linux only) | `rencfs::mount` |
+| `log` | `tracing-subscriber`, `tracing-appender` | `rencfs::log` |
+| `keyring` | `keyring` | `FsError::Keyring` |
+| `cli` | `log`, `keyring`, `clap`, `ctrlc`, `rpassword`, `anyhow` | the `rencfs` binary (needs `cli` + `mount`) |
+
+Test/bench/example-only crates (`criterion`, `tracing-test`, `tempfile`, `okaywal`, ...) are `[dev-dependencies]`. CI checks the library-only dependency tree.
 
 ### Technology stack
 Tokio (async runtime) · fuse3 (FUSE, Linux-only dep) · ring (AEAD) · argon2 (KDF) · blake3 (hashing) · rand_chacha (RNG) · shush-rs (secret memory safety) · keyring (OS keyring) · clap (CLI) · tracing (logging) · bincode/serde (inode serialization) · bon (builders)
@@ -91,7 +104,7 @@ Both 256-bit keys, 96-bit nonces.
 
 ## Testing
 
-See [docs/claude/testing.md](docs/claude/testing.md) for the full layout. Quick orientation: unit tests in `src/crypto/{read,write}/test.rs` and `src/encryptedfs/test.rs`; Linux FUSE integration tests in `tests/rencfs_linux_itest.rs` (helpers in `tests/linux_mount_setup/`); Python end-to-end file-operation tests in `tests/python/`; benches in `benches/crypto_read.rs`, `src/crypto/write/bench.rs`, `src/encryptedfs/bench.rs`. Test-environment setup: `docs/readme/Testing.md`.
+See [docs/claude/testing.md](docs/claude/testing.md) for the full layout. Quick orientation: unit tests in `src/crypto/{read,write}/test.rs` and `src/encryptedfs/test.rs`; Linux FUSE integration tests in `tests/rencfs_linux_itest.rs` (helpers in `tests/linux_mount_setup/`); Python end-to-end file-operation tests in `tests/python/`; criterion benches in `benches/crypto_read.rs`, `benches/crypto_write.rs`, `benches/encryptedfs.rs`. Test-environment setup: `docs/readme/Testing.md`.
 
 ## Security Considerations
 

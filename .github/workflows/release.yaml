@@ -11,16 +11,16 @@ env:
 
 jobs:
   version:
-    uses: xoriors/rencfs/.github/workflows/version_reusable.yaml@main
+    uses: ./.github/workflows/version_reusable.yaml
   
   build_and_test:
     name: build and test
-    uses: xoriors/rencfs/.github/workflows/build_and_tests_reusable.yaml@main
+    uses: ./.github/workflows/build_and_tests_reusable.yaml
     secrets: inherit
 
   package:
     needs: [ version, build_and_test ]
-    uses: xoriors/rencfs/.github/workflows/package_reusable.yaml@main
+    uses: ./.github/workflows/package_reusable.yaml
     with:
       upload_artifacts: true
       version: ${{ needs.version.outputs.version }}

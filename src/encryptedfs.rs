@@ -5,7 +5,6 @@ use lru::LruCache;
 use num_format::{Locale, ToFormattedString};
 use serde::{Deserialize, Serialize};
 use shush_rs::{ExposeSecret, SecretBox, SecretString, SecretVec};
-use std::backtrace::Backtrace;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Debug;
 use std::fs::{DirEntry, File, OpenOptions, ReadDir};
@@ -32,7 +31,6 @@ use crate::expire_value::{ExpireValue, ValueProvider};
 use crate::{crypto, fs_util, stream_util};
 use bon::bon;
 
-mod bench;
 #[cfg(test)]
 mod test;
 
@@ -247,13 +245,11 @@ pub enum FsError {
     Io {
         #[from]
         source: io::Error,
-        backtrace: Backtrace,
     },
     #[error("serialize error: {source}")]
     SerializeError {
         #[from]
         source: bincode::Error,
-        backtrace: Backtrace,
     },
     #[error("item not found: {0}")]
     NotFound(&'static str),
@@ -281,25 +277,22 @@ pub enum FsError {
     Crypto {
         #[from]
         source: crypto::Error,
-        backtrace: Backtrace,
     },
+    #[cfg(feature = "keyring")]
     #[error("keyring error: {source}")]
     Keyring {
         #[from]
         source: keyring::Error,
-        backtrace: Backtrace,
     },
     #[error("parse int error: {source}")]
     ParseIntError {
         #[from]
         source: ParseIntError,
-        backtrace: Backtrace,
     },
     #[error("tokio join error: {source}")]
     JoinError {
         #[from]
         source: JoinError,
-        backtrace: Backtrace,
     },
     #[error("max filesize exceeded, max allowed {0}")]
     MaxFilesizeExceeded(usize),

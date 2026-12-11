@@ -1,6 +1,6 @@
 # encryptedfs module
 
-Files: `src/encryptedfs.rs` (main implementation, ~2700 lines), `src/encryptedfs/test.rs`, `src/encryptedfs/bench.rs`
+Files: `src/encryptedfs.rs` (main implementation, ~2700 lines), `src/encryptedfs/test.rs`, `benches/encryptedfs.rs`
 
 `EncryptedFs` is the core encrypted filesystem: an inode-based store that encrypts all content, metadata, and file names. It is independent of FUSE — the `mount` module adapts it to fuse3, and it can be used directly as a library (see `examples/encryptedfs.rs` and the rustdoc examples in `src/lib.rs`).
 
@@ -47,5 +47,5 @@ Types: `FileAttr`, `SetFileAttr` (builder-style setters), `CreateFileAttr`, `Fil
 ## Tests & benches
 
 - `src/encryptedfs/test.rs` — unit tests (gated `#[cfg(test)]`); shared helpers in `src/test_common.rs`
-- `src/encryptedfs/bench.rs` — nightly benches
+- `benches/encryptedfs.rs` — criterion benches for create, lookup and `read_dir`
 - Remember `BLOCK_SIZE` is 100 bytes under test builds, so multi-block behavior is exercised with small files.

@@ -1,5 +1,19 @@
 # Usage
 
+## Use as a library
+
+The library has no FUSE or CLI dependencies unless you ask for them:
+
+```toml
+[dependencies]
+# encryption core only: crypto + EncryptedFs
+rencfs = { version = "0.14", default-features = false }
+# add the FUSE mount API (Linux)
+# rencfs = { version = "0.14", default-features = false, features = ["mount"] }
+```
+
+Features: `mount` (`rencfs::mount`, FUSE), `log` (`rencfs::log`), `keyring` (`FsError::Keyring`), `cli` (the binary's dependencies). Default is `cli` + `mount`.
+
 <!---
 ## Give it a quick try with Run on Google Cloud
 
