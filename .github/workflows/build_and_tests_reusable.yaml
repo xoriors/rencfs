@@ -52,7 +52,7 @@ jobs:
 
       - name: clippy
         run: |
-          cargo clippy --all-targets --release -- \
+          cargo clippy --workspace --all-targets --release -- \
             -A clippy::similar_names \
             -A clippy::too_many_arguments \
             -A clippy::significant_drop_tightening \
@@ -78,6 +78,16 @@ jobs:
           cargo aur
           cargo generate-rpm
 
+      - name: python bindings tests
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          cd rencfs-python
+          python3 -m venv .venv
+          source .venv/bin/activate
+          pip install maturin pytest
+          maturin develop
+          pytest tests
+
       - name: java-bridge build
         run: |
           cd java-bridge
@@ -97,7 +107,7 @@ jobs:
       - name: java-bridge clippy
         run: |
           cd java-bridge
-          cargo clippy --all-targets --release -- \
+          cargo clippy --workspace --all-targets --release -- \
             -A clippy::similar_names \
             -A clippy::too_many_arguments \
             -A clippy::significant_drop_tightening \

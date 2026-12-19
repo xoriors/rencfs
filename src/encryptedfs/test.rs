@@ -2481,3 +2481,205 @@ async fn test_read_only_write() {
     )
     .await;
 }
+
+#[tokio::test]
+#[traced_test]
+async fn test_copy_file_range_multiple_blocks() {
+    run_test(
+        TestSetup {
+            key: "test_copy_file_range_multiple_blocks",
+            read_only: false,
+        },
+        async {
+            let fs = get_fs().await;
+
+            // a block is 100 bytes in tests, so this spans 3 blocks and the core needs several writes
+            let data: Vec<u8> = (0..250_u8).collect();
+            let src_name = SecretString::from_str("src").unwrap();
+            let (fh, src) = fs
+                .create(
+                    ROOT_INODE,
+                    &src_name,
+                    create_attr(FileType::RegularFile),
+                    false,
+                    true,
+                )
+                .await
+                .unwrap();
+            write_all_bytes_to_fs(&fs, src.ino, 0, &data, fh)
+                .await
+                .unwrap();
+            fs.flush(fh).await.unwrap();
+            fs.release(fh).await.unwrap();
+
+            let dest_name = SecretString::from_str("dest").unwrap();
+            let (dest_fh, dest) = fs
+                .create(
+                    ROOT_INODE,
+                    &dest_name,
+                    create_attr(FileType::RegularFile),
+                    false,
+                    true,
+                )
+                .await
+                .unwrap();
+            let src_fh = fs.open(src.ino, true, false).await.unwrap();
+            let req = CopyFileRangeReq::builder()
+                .src_ino(src.ino)
+                .src_offset(0)
+                .dest_ino(dest.ino)
+                .dest_offset(0)
+                .src_fh(src_fh)
+                .dest_fh(dest_fh)
+                .build();
+            // one call copies everything, each block at its own offset
+            assert_eq!(
+                fs.copy_file_range(&req, data.len()).await.unwrap(),
+                data.len()
+            );
+            fs.flush(dest_fh).await.unwrap();
+            fs.release(dest_fh).await.unwrap();
+            fs.release(src_fh).await.unwrap();
+
+            let mut buf = vec![0; data.len()];
+            let fh = fs.open(dest.ino, true, false).await.unwrap();
+            test_common::read_exact(&fs, dest.ino, 0, &mut buf, fh).await;
+            fs.release(fh).await.unwrap();
+            assert_eq!(buf, data);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[traced_test]
+async fn test_copy_file_range_more_than_available() {
+    run_test(
+        TestSetup {
+            key: "test_copy_file_range_more_than_available",
+            read_only: false,
+        },
+        async {
+            let fs = get_fs().await;
+
+            let src_name = SecretString::from_str("src").unwrap();
+            let (fh, src) = fs
+                .create(
+                    ROOT_INODE,
+                    &src_name,
+                    create_attr(FileType::RegularFile),
+                    false,
+                    true,
+                )
+                .await
+                .unwrap();
+            write_all_bytes_to_fs(&fs, src.ino, 0, b"0123456789", fh)
+                .await
+                .unwrap();
+            fs.flush(fh).await.unwrap();
+            fs.release(fh).await.unwrap();
+
+            let dest_name = SecretString::from_str("dest").unwrap();
+            let (dest_fh, dest) = fs
+                .create(
+                    ROOT_INODE,
+                    &dest_name,
+                    create_attr(FileType::RegularFile),
+                    false,
+                    true,
+                )
+                .await
+                .unwrap();
+            write_all_bytes_to_fs(&fs, dest.ino, 0, b"ab", dest_fh)
+                .await
+                .unwrap();
+            let src_fh = fs.open(src.ino, true, false).await.unwrap();
+            let req = CopyFileRangeReq::builder()
+                .src_ino(src.ino)
+                .src_offset(6)
+                .dest_ino(dest.ino)
+                .dest_offset(2)
+                .src_fh(src_fh)
+                .dest_fh(dest_fh)
+                .build();
+            // ask for more than the source has left, only the 4 available bytes are copied
+            assert_eq!(fs.copy_file_range(&req, 100).await.unwrap(), 4);
+            fs.flush(dest_fh).await.unwrap();
+            fs.release(dest_fh).await.unwrap();
+            fs.release(src_fh).await.unwrap();
+
+            assert_eq!(fs.get_attr(dest.ino).await.unwrap().size, 6);
+            let mut buf = [0; 6];
+            let fh = fs.open(dest.ino, true, false).await.unwrap();
+            test_common::read_exact(&fs, dest.ino, 0, &mut buf, fh).await;
+            fs.release(fh).await.unwrap();
+            assert_eq!(&buf, b"ab6789");
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[traced_test]
+async fn test_read_only_read_dir_and_release() {
+    run_test(
+        TestSetup {
+            key: "test_read_only_read_dir_and_release",
+            read_only: false,
+        },
+        async {
+            let fs_rw = get_fs().await;
+            let data_dir = fs_rw.data_dir.clone();
+            let name = SecretString::from_str("file1").unwrap();
+            let (fh, attr) = fs_rw
+                .create(
+                    ROOT_INODE,
+                    &name,
+                    create_attr(FileType::RegularFile),
+                    false,
+                    true,
+                )
+                .await
+                .unwrap();
+            write_all_bytes_to_fs(&fs_rw, attr.ino, 0, b"read me", fh)
+                .await
+                .unwrap();
+            fs_rw.flush(fh).await.unwrap();
+            fs_rw.release(fh).await.unwrap();
+
+            let fs_ro = EncryptedFs::new(
+                data_dir,
+                Box::new(PasswordProviderImpl {}),
+                Cipher::ChaCha20Poly1305,
+                true,
+            )
+            .await
+            .unwrap();
+
+            // listing must not try to save atime on a read-only fs
+            let names: Vec<String> = fs_ro
+                .read_dir(ROOT_INODE)
+                .await
+                .unwrap()
+                .map(|entry| entry.unwrap().name.expose_secret().to_string())
+                .collect();
+            assert!(names.iter().any(|name| name == "file1"));
+            let found = fs_ro
+                .read_dir_plus(ROOT_INODE)
+                .await
+                .unwrap()
+                .map(|entry| entry.unwrap())
+                .any(|entry| entry.ino == attr.ino);
+            assert!(found);
+
+            // releasing a read handle must not try to save attributes either
+            let fh = fs_ro.open(attr.ino, true, false).await.unwrap();
+            let mut buf = [0; 7];
+            test_common::read_exact(&fs_ro, attr.ino, 0, &mut buf, fh).await;
+            assert_eq!(&buf, b"read me");
+            fs_ro.release(fh).await.unwrap();
+            assert!(!fs_ro.is_read_handle(fh).await);
+        },
+    )
+    .await;
+}

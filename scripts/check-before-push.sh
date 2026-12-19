@@ -12,10 +12,10 @@ cargo fmt --all
 
 cargo build --all-targets --all-features
 cargo build --release --all-targets --all-features
-cargo clippy --release --all-targets --fix --allow-dirty --allow-staged
+cargo clippy --workspace --release --all-targets --fix --allow-dirty --allow-staged
 cargo fmt --all -- --check
 cargo check --all
-cargo clippy --all-targets --release -- \
+cargo clippy --workspace --all-targets --release -- \
     -A clippy::similar_names \
     -A clippy::too_many_arguments \
     -A clippy::significant_drop_tightening \
@@ -48,4 +48,13 @@ cargo clippy --all-targets --release -- \
 cargo test --release --all --all-features
 cargo bench --workspace --all-targets --all-features -j 14
 cargo doc --workspace --all-features --no-deps
+cd ..
+
+cd rencfs-python
+python3 -m venv .venv
+source .venv/bin/activate
+pip install maturin pytest
+maturin develop
+pytest tests
+deactivate
 cd ..
