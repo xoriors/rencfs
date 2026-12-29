@@ -19,8 +19,13 @@ Nothing here has been validated on a Windows host at runtime.
 - `src/main.rs` only compiles `mod run` on Linux. On Windows and macOS the binary prints
   `"he he, not yet ready for this platform, but soon my friend, soon :)"` and exits with code 0
   without parsing any arguments, so the CLI is not usable on Windows yet.
-- `EncryptedFs`, the crypto layer and the on-disk format are platform independent. Only the mount
-  layer and the CLI entry point are Unix-specific.
+- `EncryptedFs`, the crypto layer and the on-disk format are platform independent in layout, but
+  the storage code is not Windows-ready yet: it fsyncs parent directories with
+  `File::open(parent_dir)?.sync_all()?` (for example in `read_or_create_key` and after file and
+  attribute updates). `File::open` on a directory fails on Windows without
+  `FILE_FLAG_BACKUP_SEMANTICS`, so even `EncryptedFs::new` on a fresh data directory stops there
+  before any mount code is reached (see section 3).
+- The mount layer and the CLI entry point are Unix-specific.
 
 ## 2. Recommended backend: WinFsp
 
@@ -52,11 +57,14 @@ Alternatives considered:
      and a link to the WinFsp repository in its user interface and any user-facing documentation;
    - is not linked or distributed with proprietary (non-FLOSS) software.
 
-2. **The Rust bindings crate** (`winfsp` / `winfsp-sys` on crates.io): the current release
-   `0.13.3+winfsp-2.1` (published 2026-12-14) is `LGPL-3.0-only`. Releases up to
-   `0.13.2+winfsp-2.1` were `GPL-3.0`. Either way, adding the crate puts a copyleft dependency in
-   an `MIT OR Apache-2.0` crate, which is a maintainer decision, not something a PR should decide
-   silently.
+2. **The Rust bindings crates** on crates.io:
+   - `winfsp` `0.13.3+winfsp-2.1` (published 2026-12-14) is `LGPL-3.0-only`; earlier releases
+     such as `0.13.2+winfsp-2.1` were `GPL-3.0`.
+   - `winfsp-sys` `0.12.2+winfsp-2.1` (published 2026-12-14) is `LGPL-3.0-only`; its earlier
+     `0.12.1+winfsp-2.1` release was `GPL-3.0`.
+
+   Either way, adding these crates puts a copyleft dependency in an `MIT OR Apache-2.0` crate,
+   which is a maintainer decision, not something a PR should decide silently.
 
 This needs a decision before the first implementation PR:
 
@@ -77,9 +85,10 @@ Keep the existing `MountPoint` / `MountHandle` abstraction in `src/mount.rs` unc
 Windows as a third target arm:
 
 ```text
-src/mount.rs          #[cfg(target_os = "linux")]          mod linux;
-                      #[cfg(target_os = "windows")]        mod windows;
-                      #[cfg(not(any(linux, windows)))]     mod dummy;
+src/mount.rs          #[cfg(target_os = "linux")]   mod linux;
+                      #[cfg(target_os = "windows")] mod windows;
+                      #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+                      mod dummy;
 src/mount/windows.rs  MountPointImpl, MountHandleInnerImpl, EncryptedFsWinFsp
 ```
 
@@ -105,6 +114,14 @@ src/mount/windows.rs  MountPointImpl, MountHandleInnerImpl, EncryptedFsWinFsp
 - **CLI:** `src/main.rs` and `src/run.rs` need Windows enablement as a prerequisite (compile
   `run` on Windows, gate the Unix-only unmount paths). Until then, the CLI keeps its current
   placeholder on Windows; the library API is what the mount adapter is tested through.
+- **Storage-layer prerequisite:** the mount adapter alone cannot make a vault usable on Windows.
+  The storage code fsyncs parent directories via `File::open(parent_dir)?.sync_all()?` (for
+  example in `read_or_create_key`, the create/write paths and the attribute update paths). On
+  Windows `File::open` on a directory fails without `FILE_FLAG_BACKUP_SEMANTICS`, and flushing a
+  directory handle needs a different strategy. The implementation needs a small platform-aware
+  helper (for example a `sync_dir(path)` that is a best-effort no-op on Windows, or opens the
+  directory with backup semantics where that is supported). This belongs in the first
+  implementation PR as a storage-layer change.
 
 ## 4. Callback mapping to `EncryptedFs`
 
@@ -116,8 +133,8 @@ names below are those of the `winfsp` crate's `FileSystemContext` trait (`winfsp
 | --- | --- | --- |
 | `get_volume_info` | static values | Linux `statfs` is already a stub (`blocks: 1`, `bsize: 4096`, `namelen: u32::MAX`). |
 | `get_security_by_name` | `find_by_name(parent, name)`, `get_attr(ino)` | Resolves a name to an inode and attributes. Names are `SecretString`s; convert UTF-8/UTF-16 carefully. Return a synthetic security descriptor and no reparse tag. |
-| `open` | `open(ino, read, write)` | Returns the `u64` file handle (`fh`). Apply the same `check_access` logic as Linux `open`; enforce read-only mode. |
-| `close` | `release(fh)` | Release both file and directory handles. |
+| `open` | `open(ino, read, write)` for files; context holding `ino` for directories | WinFsp calls `open` for directories as well, and `EncryptedFs::open` rejects directory inodes with `InvalidInodeType`. For a directory, run the access check and return a context that stores `ino` without calling `EncryptedFs::open` (Linux `opendir` returns `fh: 0` and keeps no state). For a file, return the `u64` handle (`fh`) and enforce read-only mode. |
+| `close` | `release(fh)` for files; drop the directory context | `EncryptedFs::release` expects a file handle, so the directory branch must not call it. |
 | `read` | `read(ino, offset, &mut buf, fh)` | Max transfer 1 MiB, matching Linux `init` (`max_write`). |
 | `write` | `write(ino, offset, data, fh)` | Map `FsError::MaxFilesizeExceeded` to `STATUS_FILE_TOO_LARGE`. |
 | `flush` | `flush(fh)` | |
@@ -127,9 +144,9 @@ names below are those of the `winfsp` crate's `FileSystemContext` trait (`winfsp
 | `set_delete` | mark delete-on-close | WinFsp defers the actual delete until the last handle closes. |
 | `cleanup` (with delete) | `remove_file(parent, name)` / `remove_dir(parent, name)` | `FsError::NotEmpty` must map to `STATUS_DIRECTORY_NOT_EMPTY` (Linux maps it to `EISDIR`, which looks like a typo; do not copy it). |
 | `create` | `create(parent, name, CreateFileAttr, read, write)` | Reuse the permission/mode logic from `linux::EncryptedFsFuse3::create_nod`. Directories are created with `FileType::Directory`, as in Linux `mkdir`. |
-| `overwrite` | `set_len(ino, 0)` + `open(ino, false, true)` | Mirrors Linux `open` with `O_TRUNC`. |
+| `overwrite` | `set_len(ino, 0)` on the existing context's inode, keep its handle | WinFsp passes the already-open context. Calling `open(ino, false, true)` again would fail with `FsError::AlreadyOpenForWrite` because a write handle is already open for that inode. Truncate through the existing handle and return success. |
 | `rename` | `rename(parent, name, new_parent, new_name)` | `EncryptedFs::rename` already overwrites an existing destination unless it is a non-empty directory. Honour `ReplaceIfExists`: without it, fail with `STATUS_OBJECT_NAME_COLLISION` if the target exists; `FsError::NotEmpty` becomes `STATUS_DIRECTORY_NOT_EMPTY`. |
-| `read_directory` | `read_dir(ino)` | Same offset-is-entry-index behaviour as Linux `readdir` (`DirectoryEntryIterator`). Keep the snapshot stable while the handle is open. |
+| `read_directory` | `read_dir(ino)` using the `ino` stored in the directory context | Same offset-is-entry-index behaviour as Linux `readdir` (`DirectoryEntryIterator`). Keep the snapshot stable while the handle is open. Known caveat: `read_dir` and `read_dir_plus` update the directory `atime` via `set_attr`, which returns `FsError::ReadOnly` on a read-only vault, so listing currently fails there (the Linux backend has the same bug). The Windows work must either skip the `atime` write when `read_only` is set in `src/encryptedfs.rs` or document the limitation explicitly. |
 | `get_dir_info_by_name` | `find_by_name(parent, name)` | Only needed if Windows asks for a single entry; attributes come from `get_attr` / `read_dir_plus`. |
 | `get_security` / `set_security` | synthetic descriptor / unsupported | First milestone: return a fixed descriptor for the mounting user; do not implement ACL editing (`set_security` returns `STATUS_NOT_SUPPORTED`). |
 | `get_stream_info`, `get_reparse_point_by_name`, `get_reparse_point`, `set_reparse_point`, `delete_reparse_point`, `get_extended_attributes`, `set_extended_attributes`, `control` | unsupported | Return `STATUS_NOT_SUPPORTED`. Symlinks and hard links are not supported on Linux either (`FileType` only has `Directory` and `RegularFile`). |
@@ -219,7 +236,8 @@ On a Windows 10/11 x64 host with WinFsp 2.x installed and a nightly Rust toolcha
    create and remove directories; delete files; list directories with many entries.
 5. Check that ciphertext, not plaintext, is present in the data directory.
 6. Unmount cleanly and remount; confirm the files are still there.
-7. Mount with `--read-only` and confirm writes fail.
+7. Mount with `--read-only` and confirm writes fail and directories can still be listed (see
+   the `read_dir` caveat in section 4).
 8. Create a vault on Linux with the same data format and mount it on Windows; confirm the same
    entries are visible.
 9. Confirm that removing WinFsp from the machine still lets `rencfs --version` and
@@ -237,7 +255,8 @@ On a Windows 10/11 x64 host with WinFsp 2.x installed and a nightly Rust toolcha
 - Unsupported operations return `STATUS_NOT_SUPPORTED` rather than panicking or silently
   succeeding.
 - The licensing choice from section 2 has been confirmed by a maintainer, and any required
-  WinFsp notice is included in the docs.
+  WinFsp notice and repository link are included in both the user interface and the user-facing
+  documentation.
 - `src/mount.rs`, `README.md` and this note are updated to reflect the real state: no claim of
   support for features that are not implemented.
 
@@ -251,6 +270,8 @@ On a Windows 10/11 x64 host with WinFsp 2.x installed and a nightly Rust toolcha
    library mount API?
 4. Which Windows versions and architectures are in scope for the first milestone (x64 only)?
 5. Should `--allow-root` and `--allow-other` warn or fail on Windows?
+6. How should directory fsyncs behave on Windows: best-effort no-op, open the directory with
+   `FILE_FLAG_BACKUP_SEMANTICS` and flush, or something else?
 
 ## References
 
